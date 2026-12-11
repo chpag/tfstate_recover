@@ -1,0 +1,26 @@
+# Test files and test fixtures
+test_*
+test_*/
+
+# Terraform runtime & state files
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars.backup
+.terraform/
+.terraform.lock.hcl
+*.bak_hcp
+imports.tf
+import_script.sh
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+env/
+venv/
+
+# OS specific files
+.DS_Store
+Thumbs.db
