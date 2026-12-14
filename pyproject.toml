@@ -6,7 +6,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tfstate-recover"
+name = "tfstate_recover"
 version = "0.1.0"
 description = "Rebuild a lost Terraform state as import blocks, straight from the code"
 readme = "README.md"
@@ -17,7 +17,7 @@ dependencies = []  # standard library only
 dev = ["pytest>=7", "ruff"]
 
 [project.scripts]
-tfstate-recover = "tfstate_recover.cli:main"
+tfstate_recover = "tfstate_recover.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -29,8 +29,8 @@ from .replacements import fix_replacements, load_plan
 def print_banner():
     print(r"""
  ╔═══════════════════════════════════════════════════════════════╗
- ║         TERRAFORM STATE RECOVERY UTILITY (tfstate-recover)   ║
- ║         Rebuild .tfstate from code when HCP TF is lost        ║
+ ║         TERRAFORM STATE RECOVERY UTILITY (tfstate_recover)    ║
+ ║         Rebuild .tfstate from code when it is lost            ║
  ╚═══════════════════════════════════════════════════════════════╝
     """)
 

@@ -1,4 +1,4 @@
-# Terraform State Recovery Utility (`tfstate-recover`)
+# Terraform State Recovery Utility (`tfstate_recover`)
 
 Standalone utility to **rebuild a lost `terraform.tfstate`** straight from your Terraform code (`.tf`), when access to the Terraform state file is lost.
 
@@ -35,12 +35,12 @@ git clone https://github.com/chpag/tfstate_recover.git
 cd tfstate_recover
 ./tfstate_recover.py --help
 ```
-Installed as a command (`tfstate-recover`):
+Installed as a command (`tfstate_recover`):
 ```bash
 pip install .            # or: pip install -e ".[dev]" to develop
-tfstate-recover --help  # same as: python3 -m tfstate_recover --help
+tfstate_recover --help   # same as: python3 -m tfstate_recover --help
 ```
-In the rest of this document, `./tfstate_recover.py` can be replaced with `tfstate-recover`.
+In the rest of this document, `./tfstate_recover.py` can be replaced with `tfstate_recover`.
 
 ---
 
@@ -223,7 +223,7 @@ ruff check .
 
 ```text
 .
-├── pyproject.toml              # metadata, tfstate-recover command, pytest / ruff configuration
+├── pyproject.toml              # metadata, tfstate_recover command, pytest / ruff configuration
 ├── tfstate_recover.py          # launcher that needs no installation
 ├── src/tfstate_recover/
 │   ├── cli.py                  # arguments and step orchestration (main)

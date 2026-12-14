@@ -17,7 +17,7 @@ First release.
   `--generate-imports` scans the configuration and the modules it calls, resolves the variables, and evaluates the
   expressions that give the ID of each resource (`for`, `merge`, `try`, ternaries, `optional(T, default)`...).
   Standard library only.
-- `tfstate-recover` command, `python -m tfstate_recover` and the `tfstate_recover.py` launcher that needs no
+- `tfstate_recover` command, `python -m tfstate_recover` and the `tfstate_recover.py` launcher that needs no
   installation.
 - `--detach-hcp`: comments out the `cloud {}` and `backend "remote" {}` blocks, keeping a `.bak_hcp` backup.
 - `--localize-modules` and `--modules-dir`: replace the Private Registry module sources with local copies.
