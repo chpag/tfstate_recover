@@ -1,6 +1,8 @@
-# Test files and test fixtures
-test_*
-test_*/
+# Local working copies of real deployments used for manual testing
+test_deploy-*/
+
+# Bob working files (copies of real imports.tf with account IDs, local paths)
+.bob/
 
 # Terraform runtime & state files
 *.tfstate
@@ -10,13 +12,20 @@ test_*/
 .terraform/
 .terraform.lock.hcl
 *.bak_hcp
+*.bak_modules
+*.bak_ignore
 imports.tf
-import_script.sh
+variables_to_resolve.tfvars
 
-# Python cache & virtual environments
+# Python build, cache & virtual environments
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
 .venv/
 env/
 venv/
@@ -24,3 +33,8 @@ venv/
 # OS specific files
 .DS_Store
 Thumbs.db
+
+# terraform query project
+recover_query/
+imports.tf.bak.*
+recover.tfvars

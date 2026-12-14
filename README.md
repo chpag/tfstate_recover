@@ -1,114 +1,242 @@
-# Terraform State Recovery Utility (`tf-state-recover`)
+# Terraform State Recovery Utility (`tfstate-recover`)
 
-Utilitaire autonome pour **reconstruire et regénérer un fichier `terraform.tfstate`** directement à partir du code Terraform (`.tf`), en cas de perte d'accès à **HCP Terraform (Terraform Cloud)** ou à un backend distant.
-
----
-
-## 🎯 Problématique
-
-Lorsque l'accès à HCP Terraform (ou à un backend remote) est perdu, l'infrastructure cloud existe toujours, et le code `.tf` est toujours présent dans votre dépôt Git, mais Terraform ne peut plus faire le lien sans fichier d'état (`.tfstate`).
-
-Pour reconstruire le fichier d'état sans détruire ni recréer l'infrastructure :
-1. Il faut **détacher le backend HCP TF** et basculer temporairement sur un backend local.
-2. Il faut **scanner tous les blocs `resource`** dans le code.
-3. Il faut **résoudre les identifiants réels des ressources cloud** (noms de buckets, rôles IAM, VPC IDs, Security Groups, RG Azure, buckets GCP, etc.).
-4. Il faut **générer les blocs déclaratifs `import {}`** (Terraform >= 1.5) ou un script d'import CLI (`terraform import`).
-5. Il faut **exécuter l'importation** pour repeupler le `terraform.tfstate`.
+Standalone utility to **rebuild a lost `terraform.tfstate`** straight from your Terraform code (`.tf`), when access to the Terraform state file is lost.
 
 ---
 
-## 🚀 Fonctionnalités de l'outil
+## 🎯 The problem
 
-- **Détection & Résolution intelligente d'identifiants (Heuristiques)** : Support intégré pour AWS, Azure (azurerm), Google Cloud (GCP), HashiCorp Vault, Kubernetes, GitHub, TFE, etc.
-- **Résolution de variables** : Prend en compte les fichiers `terraform.tfvars`, `*.auto.tfvars`, `*.json` et les valeurs par défaut des variables.
-- **Génération moderne (Terraform >= 1.5.0)** : Génère un fichier `imports.tf` avec les blocs natifs `import { to = ... id = ... }`.
-- **Génération legacy CLI** : Génère un script bash `import_script.sh` contenant les commandes `terraform import <addr> <id>`.
-- **Détachement automatique de HCP Terraform** : Commente proprement les blocs `cloud { ... }` ou `backend "remote" { ... }` en créant une sauvegarde `.bak_hcp`.
-- **Zéro dépendance externe** : Fonctionne avec Python 3 standard (aucun `pip install` requis).
+When access to the Terraform state file is lost (deleted or corrupted file, unreachable or inaccessible backend, HCP Terraform workspace gone...), the cloud infrastructure still exists and the `.tf` code is still in your Git repository, but Terraform can no longer link the two without a state file (`.tfstate`).
+
+To rebuild the state without destroying or recreating anything:
+1. **Detach the remote backend** if there is one (`--detach-hcp` handles HCP Terraform) and temporarily switch to a local backend.
+2. **Scan every `resource` block** in the code.
+3. **Resolve the real identifiers of the cloud resources** (bucket names, IAM roles, VPC IDs, security groups, Azure resource groups, GCP buckets, etc.).
+4. **Generate declarative `import {}` blocks** (Terraform >= 1.5).
+5. **Run the import** to repopulate `terraform.tfstate`.
 
 ---
 
-## 📋 Guide d'utilisation étape par étape
+## 🚀 Features
 
-### Étape 1 : Détacher le backend HCP Terraform
-Désactivez la configuration du backend cloud pour permettre à Terraform d'initialiser un backend local :
+- **Smart ID detection and resolution (heuristics)**: built-in support for AWS, Azure (azurerm), Google Cloud (GCP), HashiCorp Vault, Kubernetes, GitHub, TFE, etc.
+- **Variable resolution**: reads `terraform.tfvars`, `*.auto.tfvars`, `*.json` files and the variable defaults.
+- **Modern output (Terraform >= 1.5.0)**: writes an `imports.tf` file with native `import { to = ... id = ... }` blocks.
+- **Automatic HCP Terraform detach**: cleanly comments out `cloud { ... }` and `backend "remote" { ... }` blocks, keeping a `.bak_hcp` backup.
+- **No external dependency**: runs on standard Python 3 (no `pip install` needed).
+
+---
+
+## 📦 Installation
+
+Without installing: from a checkout of the repository, the launcher at the root is enough.
 ```bash
-./tf_state_recover.py -d /chemin/vers/votre/code/tf --detach-hcp
+git clone https://github.com/chpag/tfstate_recover.git
+cd tfstate_recover
+./tfstate_recover.py --help
 ```
-
-### Étape 2 : Initialiser le backend local
-Allez dans votre répertoire de code Terraform et initialisez les providers :
+Installed as a command (`tfstate-recover`):
 ```bash
-cd /chemin/vers/votre/code/tf
+pip install .            # or: pip install -e ".[dev]" to develop
+tfstate-recover --help  # same as: python3 -m tfstate_recover --help
+```
+In the rest of this document, `./tfstate_recover.py` can be replaced with `tfstate-recover`.
+
+---
+
+## 📋 Step-by-step guide
+
+### Step 1: Detach the remote backend
+Disable the backend configuration so that Terraform can initialize a local backend.
+
+For HCP Terraform (`cloud {}` or `backend "remote" {}` blocks), the tool does it for you and keeps a `.bak_hcp` backup:
+```bash
+./tfstate_recover.py -d /path/to/your/tf/code --detach-hcp
+```
+For any other backend (`s3`, `gcs`, `azurerm`...), or if the code has no backend block at all, comment out or remove the `backend "..." {}` block yourself: `--detach-hcp` does not touch it.
+
+### Step 2: Initialize the local backend
+Go to your Terraform directory and initialize the providers:
+```bash
+cd /path/to/your/tf/code
 terraform init
 ```
 
-### Étape 3 : Scanner le code et générer le fichier d'import
-Générez le fichier déclaratif `imports.tf` :
+### Step 3: Scan the code and generate the import file
+Generate the declarative `imports.tf` file:
 ```bash
-/chemin/vers/recover_state/tf_state_recover.py -d . --generate-imports
+/path/to/tfstate_recover/tfstate_recover.py -d . --generate-imports
 ```
-*(Optionnel : ajoutez `-r` si vous avez des sous-dossiers/modules).*
+The modules called by your code (local ones, or localized with `--localize-modules`) are scanned automatically.
 
-### Étape 4 : Vérifier et ajuster les IDs
-Ouvrez le fichier `imports.tf` généré.
-- Les ressources avec des noms explicites sont résolues automatiquement (`✓ RESOLVED`).
-- Pour certaines ressources qui utilisent des IDs générés par le cloud (comme les VPC IDs AWS générés automatiquement `vpc-xxx` s'ils ne sont pas spécifiés dans les tags/noms), confirmez la valeur de `id`.
+The script evaluates the HCL expressions that build the IDs (`${...}`, ternaries, `coalesce`, `try`, `lower`, `lookup`...),
+following variables, `locals` and the values passed from module to module. A variable whose default is empty (`""`) or `null`
+is therefore not requested: only variables with no value at all (no default, not set by the caller, not in tfvars) are.
 
-### Étape 5 : Exécuter l'import et régénérer le State
-Lancez un plan pour prévisualiser les importations :
+If some IDs depend on such variables, the script also writes `variables_to_resolve.tfvars`:
+one empty entry per missing variable, with its description, its type and an example of a blocked resource.
+If no variable is needed anymore, an older generated file (with no value entered by you) is removed.
+Fill in the values and re-run the same command: the affected IDs are then resolved, and the values you already
+entered are kept at the top of the file.
+```
+pre_req_primary.networking.vpc.dhcp_options_domain_name = "eu-west-3.compute.internal"   # <module>.<variable>
+tfe.redis_security_group_id = "sg-0123456789abcdef0"                                      # module tfe
+my_root_variable = "value"                                                                # root module variable
+```
+Values are HCL expressions (`"text"`, `42`, `true`, `[...]`). An empty value `""` is ignored. This file is read by the script only: it is not a Terraform variables file.
+
+### Step 4: Look up the missing IDs, then review them
+
+#### Look up the missing IDs with `terraform query`
+Run this first when Step 3 leaves IDs unresolved (the `[NEXT STEPS]` printed by Step 3 say so). Many of them (VPCs, subnets, security groups...) are generated by the cloud and cannot be rebuilt from the code. For the resource types that have a `list` resource in the provider, the tool can write a separate Terraform project that lists what exists in your account:
+```bash
+python3 tfstate_recover.py -d <your-dir> --generate-query
+cd <your-dir>/recover_query
+terraform init
+terraform query -json > query.json
+```
+- It needs the **AWS provider 6.x or later** (5.x has no `list` resources) and AWS credentials. That is why it is a separate project: your own configuration keeps its provider version.
+- The region is read from your tfvars (`region`, `aws_region` or `default_region`), otherwise edit the `provider` block.
+- `list` returns every object of the type, not the one behind a given address. Use names and tags to pick the right IDs and put them in `imports.tf` yourself. See below for the automatic matching.
+- About a third of the `list` resources need the ID of a parent object (for example `aws_route53_record` needs a `zone_id`). Those blocks are written commented out, with a `config { ... = "CHANGE_ME" }` to fill in; uncomment them once you have the value.
+- `imports.tf` is never touched by this option.
+
+Then feed the result back. The previous `imports.tf` is kept as `imports.tf.bak.<date>-<time>` (Terraform ignores it) before the new one is written:
+```bash
+python3 tfstate_recover.py -d <your-dir> --generate-imports --query-results recover_query/query.json
+```
+- A resource is resolved only when **exactly one** object has a matching name (`name`, `bucket`, `identifier`, `key_name` or the `Name` tag). An exact name beats a prefix (`name_prefix`). An object wanted by two resources is not given to either.
+- When several objects fit, they are listed as comments above the `import` block. The tool never picks one.
+- Resolved resources help to find their dependants. When the code gives a resource a `vpc_id`, `subnet_id`, `cluster_identifier`, `kms_key_id`, `bucket`... pointing to a parent that is already resolved, only the objects attached to that parent are kept (the VPC finds its subnets, the cluster its instances...). The matching is repeated while it resolves something. An object whose `cidr_block` or `description` differs from the code is ruled out. See `RELATION_ATTRIBUTES` in `constants.py`.
+- The link also works the other way. A route table is recognised by the gateway its routes point to: the code's `aws_route` sets `route_table_id = aws_route_table.public[0].id` and `gateway_id = aws_internet_gateway.this[0].id`, so the table is the one whose `route` contains that gateway's ID. See `INVERSE_RELATIONS`.
+- `count.index` is taken as `0` for the first instance, and `element()`, `concat()` and `format()` are evaluated. This is how `cidr_block = element(concat(var.public_subnets, [""]), count.index)` gives `10.1.1.0/24` for `public[0]`. Instances `[1]`, `[2]`... are not computed (with `--from-plan` they are left unresolved, never copied from `[0]`).
+- A `random_id` value is deduced from the names found (`myapp-a1b2c3-...` gives `a1b2c3`) when every object agrees, and saved in `recover.tfvars` (`random_id_<name> = "a1b2c3"`) so the next runs need no option. If the names disagree it is reported and not used.
+- The `[NEXT STEPS]` printed at the end depend on what just happened: new IDs resolved (check them with `validate` / `plan`), IDs still unresolved (run `--generate-query`, or fill them by hand once a query was used).
+- At the end the tool compares with the previous `imports.tf` and prints how many IDs are new, with their addresses (and warns if one was lost).
+- Only names and attributes the tool can evaluate are matched. Resources whose name comes from a module variable it cannot compute (most of the `vpc` module) stay unresolved.
+
+#### Review and adjust the IDs
+Open the generated `imports.tf` file.
+- Resources with explicit names are resolved automatically (`✓ RESOLVED`).
+- For resources that use cloud-generated IDs (for example auto-generated AWS VPC IDs `vpc-xxx` that are not set in tags or names), confirm the value of `id`.
+
+### Resources that are not created
+A resource or module whose `count` evaluates to `0` (for example `count = var.create_x ? 1 : 0` with `create_x = false`) has no instance, so there is nothing to import. The tool leaves it out of `imports.tf` and prints how many were ignored. The value is computed from the module defaults, the arguments of the caller and your tfvars. When `count` cannot be computed, the resource is kept.
+
+### What the tool computes from the code
+- **Region and partition.** `data.aws_region.<name>.name` is the `region` of the default `provider "aws"` block (it can be a variable, `region = var.region`), and `data.aws_partition.<name>.partition` follows from it (`aws`, `aws-cn`, `aws-us-gov`). A module without a `providers` argument gets the region of its caller. An aliased provider is not used. When no region is found, the value stays unknown.
+- **`for_each`.** The collection is evaluated (`for` expressions with `if`, `merge`, `keys`, `values`, `toset`, `contains`, `join`, `range`...), and each key becomes its own address, for example `aws_s3_bucket.s3["bootstrap"]`. When the collection cannot be computed, the address keeps the `["<KEY>"]` placeholder. A `for_each` that is empty gives no instance, like `count = 0`.
+- **Type defaults.** The `optional(bool, true)` of a variable `type` is applied, as Terraform does. Without it, an omitted `create` would look like `false` and disable resources that exist.
+- **Child resources.** The import ID of some resources is the one of the resource they point to. `aws_s3_bucket_versioning`, `..._server_side_encryption_configuration`, `..._public_access_block` and `..._lifecycle_configuration` take the ID (the name) of their bucket, and `aws_iam_role_policy_attachment` is `<role name>/<policy ARN>`. They are resolved once the parent is, including when the parent was resolved by `--query-results`. The child follows the `for_each` key of its parent. See `IMPORT_ID_OF_PARENT` and `COMPOSITE_IMPORT_ID` in `constants.py`.
+- **Names that are not import IDs.** For some types the name written in the code is **not** what `terraform import` expects (the ARN for `aws_lb`, `aws_lb_target_group`, `aws_iam_policy`, `aws_secretsmanager_secret`; the `sg-...`, `vpc-...`, `lt-...` id for `aws_security_group`, `aws_vpc`, `aws_launch_template`...). The tool does not use the name as an ID: the resource stays unresolved with that reason, and the name serves only to recognise the object in the `terraform query` result. See `IMPORT_ID_NOT_IN_CODE`. The formats come from the AWS provider identity schema (`terraform providers schema -json`, key `resource_identity_schemas`) and from real `terraform query` output.
+
+### Step 5: Run the import and regenerate the state
+Run a plan to preview the imports:
 ```bash
 terraform plan
 ```
-Terraform va afficher :
+Terraform shows:
 ```text
 Plan: 6 to import, 0 to add, 0 to change, 0 to destroy.
 ```
 
-Appliquez pour écrire le fichier d'état local `terraform.tfstate` :
+#### If the plan replaces an imported resource (`-/+`, "forces replacement")
+Some attributes cannot be read back by the provider after an import (a block that only exists in the code such as an ASG `initial_lifecycle_hook`, a Route 53 `name` stored as a FQDN, a `name_prefix`...). Terraform then wants to destroy and recreate a resource that is fine in the cloud. Save the plan and let the tool add the needed `lifecycle { ignore_changes }`:
+```bash
+terraform plan -out=plan.tfplan
+python3 tfstate_recover.py -d . --fix-replacements plan.tfplan
+terraform plan          # the replacements are gone
+```
+Only **imported** resources the plan replaces are touched, each one in the file that declares it (a copy is kept as `<file>.bak_ignore`). Replacements of resources that are not imported are real differences and are left alone. The added lines are marked `TEMPORARY (state recovery)`: remove them after `terraform apply` (Step 6). Running the option twice changes nothing the second time.
+
+Apply to write the local state file `terraform.tfstate`:
 ```bash
 terraform apply
 ```
 
-### Étape 6 : Nettoyage et vérification finale
-1. Supprimez le fichier temporaire `imports.tf` :
+### Step 6: Clean up and final check
+1. Remove the temporary `imports.tf` file:
 ```bash
 rm imports.tf
 ```
 
-2. Lancez un plan de contrôle :
+2. Run a control plan:
 ```bash
 terraform plan
 ```
-> Le plan doit afficher : **`No changes. Your infrastructure matches the configuration.`**
+> The plan must show: **`No changes. Your infrastructure matches the configuration.`**
 
-3. Vous pouvez désormais migrer votre `terraform.tfstate` vers un nouveau backend (S3 backend avec verrou DynamoDB, GCS, Azure Blob, ou un nouvel espace HCP TF) en configurant le nouveau bloc `backend`.
+3. Remove the `ignore_changes` lines marked `TEMPORARY (state recovery)` if `--fix-replacements` added some, and run the plan again. If a resource is replaced again, keep the line: the difference comes from the import, not from your code.
+
+4. You can now migrate your `terraform.tfstate` to a new backend (S3 with DynamoDB locking, GCS, Azure Blob, or a new HCP TF workspace) by configuring the new `backend` block.
 
 ---
 
-## 🛠️ Options de la ligne de commande
+## 🛠️ Command line options
 
 ```text
-usage: tf_state_recover.py [-h] [-d DIR] [-r] [--detach-hcp] [--generate-imports]
-                           [--generate-script] [--list] [-o OUTPUT] [--auto-apply]
+usage: tfstate_recover.py [-h] [-d DIR] [--detach-hcp] [--generate-imports]
+                           [--generate-query] [--query-results FILE] [--fix-replacements PLAN] [--list] [-o OUTPUT] [--auto-apply]
 
 Options:
-  -d DIR, --dir DIR     Répertoire contenant les fichiers .tf (défaut: répertoire courant)
-  -r, --recursive       Scanner les sous-dossiers récursivement
-  --detach-hcp          Commenter les blocs cloud / remote backend pour le recovery local
-  --generate-imports    Générer le fichier imports.tf (Terraform 1.5+ blocs déclaratifs)
-  --generate-script     Générer import_script.sh (Commandes terraform import CLI)
-  --list                Lister toutes les ressources détectées et leurs IDs
-  -o OUTPUT, --output   Fichier de sortie personnalisé
-  --auto-apply          Exécuter le cycle guidé complet (init, imports, plan, apply)
+  -d DIR, --dir DIR        Directory containing the .tf files (default: current directory)
+  --detach-hcp             Comment out the cloud / remote backend blocks for local recovery
+  --localize-modules       Replace Private Registry module sources (app.terraform.io/...) with local paths
+  --modules-dir DIR        Directory holding the local copies of the Private Registry modules (default: <DIR>/modules).
+                           Every module must be present there, otherwise the script exits without changing anything
+  --generate-imports       Generate imports.tf (Terraform 1.5+ declarative blocks). An existing, different imports.tf is
+                           first saved as imports.tf.bak.<date>-<time>
+  --random-id NAME=HEX     Value (hex) of a random_id found in the names of your cloud resources
+                           (e.g. pre_req_rid=a1b2c3). Repeatable. Same as: random_id_<NAME> = "a1b2c3" in a *.tfvars file
+  --generate-query         Write recover_query/ (versions.tf + discover.tfquery.hcl) to look up the unresolved IDs
+                           with 'terraform query' (AWS provider 6.x, credentials needed). -o sets the output directory
+  --query-results FILE     Output of 'terraform query -json': match the unresolved resources by name with the objects found
+                           (single match = resolved, several = listed in comments). Also deduces random_id values
+  --fix-replacements PLAN  Plan made with imports.tf ('terraform plan -out=PLAN', or 'terraform show -json'): add a temporary
+                           lifecycle { ignore_changes } on the attributes that force the replacement of an imported resource
+  --list                   List every detected resource and its inferred ID
+  -o OUTPUT, --output      Custom output file
+  --auto-apply             Run the full guided cycle (init, imports, plan, apply)
 ```
 
 ---
 
-## 🧪 Exemple de test inclus
+## 🧪 Example and tests
 
-Un dossier d'exemple est fourni dans `test_fixture/`. Vous pouvez tester l'outil immédiatement :
+A sample project is provided in `tests/fixtures/basic/`. Treat it as read-only and work on a copy:
 ```bash
-./tf_state_recover.py -d test_fixture --list
-./tf_state_recover.py -d test_fixture --generate-imports
+cp -R tests/fixtures/basic /tmp/basic
+./tfstate_recover.py -d /tmp/basic --list
+./tfstate_recover.py -d /tmp/basic --generate-imports
 ```
+
+Automated tests and style check:
+```bash
+pip install -e ".[dev]"
+pytest
+ruff check .
+```
+
+---
+
+## 🗂️ Repository layout
+
+```text
+.
+├── pyproject.toml              # metadata, tfstate-recover command, pytest / ruff configuration
+├── tfstate_recover.py          # launcher that needs no installation
+├── src/tfstate_recover/
+│   ├── cli.py                  # arguments and step orchestration (main)
+│   ├── parser.py               # HCL blocks, tfvars, variables_to_resolve.tfvars
+│   ├── evaluator.py            # HCL expression evaluator (for, merge, try, ternaries...)
+│   ├── typedefs.py             # variable types: optional(T, default)
+│   ├── children.py             # IDs of child resources built from their parent
+│   ├── engine.py               # module scan, variable scopes, ID resolution
+│   ├── generator.py            # imports.tf, variables_to_resolve.tfvars, HCP detach, local modules
+│   ├── query.py                # recover_query/ project for 'terraform query'
+│   ├── replacements.py         # --fix-replacements: ignore_changes for the imported resources a plan replaces
+│   ├── constants.py            # ID rules per resource type
+│   └── models.py               # ResourceInfo
+└── tests/                      # pytest tests and sample project (fixtures/basic)
+```
+The `test_deploy-*` directories are local working copies (ignored by git).
