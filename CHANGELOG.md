@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-14 
+## [0.1.0] - 2026-12-14
 
 First release.
 
@@ -47,3 +47,6 @@ First release.
 - `pytest` tests with a sample project (`tests/fixtures/basic`), and `ruff` configuration, in `pyproject.toml`.
 - Header on every Python file and on `pyproject.toml`: `Copyright IBM Corp. 2021, 2026` and
   `SPDX-License-Identifier: MPL-2.0`.
+
+[Unreleased]: https://github.com/chpag/tfstate_recover/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/chpag/tfstate_recover/releases/tag/v0.1.0
